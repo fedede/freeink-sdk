@@ -68,7 +68,7 @@ class Uc8279cA4Driver : public PanelDriver {
   void ensurePowerOn(EpdBus& bus);
   void loadFullLut(EpdBus& bus);
   void loadHalfFullLut(EpdBus& bus);
-  void loadFastLut(EpdBus& bus, bool longToBlack = false);
+  void loadFastLut(EpdBus& bus, bool longToBlack, bool holdBlack);
   void loadGrayLut(EpdBus& bus);
   void writeFrame(EpdBus& bus, uint8_t command, const uint8_t* fb, bool invert = false);
   struct Gray3Use {

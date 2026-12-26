@@ -128,9 +128,11 @@ void Uc8279cA4Driver::loadHalfFullLut(EpdBus& bus) {
   }
 }
 
-void Uc8279cA4Driver::loadFastLut(EpdBus& bus, const bool longToBlack) {
+void Uc8279cA4Driver::loadFastLut(EpdBus& bus, const bool longToBlack, const bool holdBlack) {
+  // Record 0x21 holds white. Use the same neutral waveform for black-to-black UI pixels.
+  const auto* const blackToBlack = holdBlack ? A4_UC8279C_FAST_LUT_21 : A4_UC8279C_FAST_LUT_24;
   const uint8_t* const lut[] = {A4_UC8279C_FAST_LUT_20, A4_UC8279C_FAST_LUT_21, A4_UC8279C_FAST_LUT_22,
-                                A4_UC8279C_FAST_LUT_23, A4_UC8279C_FAST_LUT_24};
+                                A4_UC8279C_FAST_LUT_23, blackToBlack};
   for (uint8_t i = 0; i < 5; ++i) {
     uint8_t record[A4_UC8279C_LUT_LENGTH];
     memcpy(record, lut[i], sizeof(record));
@@ -270,6 +272,13 @@ void Uc8279cA4Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* pre
 }
 
 void Uc8279cA4Driver::displayBw(EpdBus& bus, const uint8_t* fb, const RefreshMode mode) {
+  // Avoid pulsing static ink on every UI change. An identical repaint can restore
+  // faded blacks. A pending gray base has not reached the panel yet.
+  const bool fast = mode == RefreshMode::Fast && !_firstRefreshPending;
+  const bool knownBw = _grayBase && _grayBase != fb && !_basePending && !_grayControllerMode && !_gray3HistoryValid &&
+                       !_redriveAfterGray;
+  const bool holdBlack = fast && !_readerRefresh && !_darkBackground && knownBw &&
+                         memcmp(_grayBase, fb, static_cast<size_t>(_widthBytes) * _height) != 0;
   // The Gray3 history, while valid, is what the panel shows.
   const bool afterGray3 = _gray3HistoryValid && _gray3Code;
   // Any B/W refresh replaces what a Gray3 transition would start from.
@@ -286,12 +295,10 @@ void Uc8279cA4Driver::displayBw(EpdBus& bus, const uint8_t* fb, const RefreshMod
   // pixels turning black for longer, with no flash.
   const bool pageAfterUi = _readerRefresh && _uiShown;
   _uiShown = !_readerRefresh;
-  const bool fast = mode == RefreshMode::Fast && !_firstRefreshPending;
   const uint8_t interval = fast ? 0xd7 : 0x97;
   bus.cmdData(CMD_VCOM_DATA_INTERVAL, &interval, 1);
   if (fast) {
-    // Stock's production fast (DU) waveform.
-    loadFastLut(bus, pageAfterUi);
+    loadFastLut(bus, pageAfterUi, holdBlack);
   } else {
     // HALF is CrossPoint's periodic ghost-cleanup cadence on this target.
     // Treat it as a complete refresh.
