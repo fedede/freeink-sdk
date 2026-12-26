@@ -96,6 +96,15 @@ int main(int argc, char** argv) {
     assert(bus.lut23[1] == 0x64 && "new black must still receive the full pulse");
     assert(bus.oldPlane == bus.newPlane);
   }
+  // A new screen re-drives held black, so old shapes do not show through gray.
+  // The limit is 1/16 of the pixels: bytes / 2.
+  for (size_t i = 100; i < 100 + bytes / 16; ++i) bw[i] ^= 0xff;
+  driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
+  assert(bus.lut24 == bus.lut21 && "a change at the limit still holds black");
+  for (size_t i = 100; i < 100 + bytes / 16; ++i) bw[i] ^= 0xff;
+  bw[1] ^= 0x01;
+  driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
+  assert(bus.interval == 0xd7 && bus.lut24[1] == 0x64 && "a new screen must re-drive black");
   const auto repaints = bus.refreshes;
   driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
   assert(bus.refreshes == repaints + 1 && bus.lut24[1] == 0x64 && "same-frame repaint restores contrast");
@@ -470,14 +479,18 @@ int main(int argc, char** argv) {
       assert(bus.commands.size() == commandCount + 1 && bus.commands.back() == 0x02 &&
              "idle must send only POWER_OFF, once");
       assert(bus.oldPlane == shown && bus.newPlane == newPlane && "idle must preserve RAM");
-      for (auto& b : bw) b = static_cast<uint8_t>(b ^ 0x0f);
+      const bool newScreen = turn < 2;
+      if (newScreen)
+        for (auto& b : bw) b = static_cast<uint8_t>(b ^ 0x0f);
+      else
+        bw[0] ^= 0x0f;
       const auto before = bus.refreshes;
       driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
       assert(bus.refreshes == before + 1 && bus.interval == 0xd7 && "paint after idle stays one FAST refresh");
       assert(bus.powerOns == ons + 1 && bus.panelSettings == settings &&
              "paint after idle must power on without reinitializing registers");
       assert(bus.oldAtRefresh == shown && "paint after idle must diff against the displayed frame");
-      assert(bus.lut24 == bus.lut21 && "idle preserves the baseline for unchanged black");
+      assert(bus.lut24[1] == (newScreen ? 0x64 : 0x24) && "after idle, only a small change holds black");
     }
     const auto offs = bus.powerOffs, sleeps = bus.deepSleeps;
     fakeMillis() += 500;

@@ -271,14 +271,34 @@ void Uc8279cA4Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* pre
   clearIdleHook();
 }
 
+// True when the frames differ in at most 1/16 of their pixels: a keystroke or a
+// game move, not a new screen.
+static bool isSmallChange(const uint8_t* shown, const uint8_t* next, const size_t bytes) {
+  const size_t limit = bytes / 2;
+  size_t changed = 0;
+  // Whole words, so the mostly equal frames of a small change scan quickly.
+  for (size_t i = 0; i < bytes; i += sizeof(uint32_t)) {
+    const size_t n = bytes - i < sizeof(uint32_t) ? bytes - i : sizeof(uint32_t);
+    uint32_t a = 0, b = 0;
+    memcpy(&a, shown + i, n);
+    memcpy(&b, next + i, n);
+    if (a == b) continue;
+    changed += __builtin_popcount(a ^ b);
+    if (changed > limit) return false;
+  }
+  return changed != 0;
+}
+
 void Uc8279cA4Driver::displayBw(EpdBus& bus, const uint8_t* fb, const RefreshMode mode) {
-  // Avoid pulsing static ink on every UI change. An identical repaint can restore
-  // faded blacks. A pending gray base has not reached the panel yet.
+  // Avoid pulsing static ink on every small UI change. A new screen re-drives all
+  // black: held dots stay lighter than new ones and show the old screen through
+  // dithered gray. An identical repaint re-drives too, which restores faded black.
+  // A pending gray base has not reached the panel yet.
   const bool fast = mode == RefreshMode::Fast && !_firstRefreshPending;
   const bool knownBw = _grayBase && _grayBase != fb && !_basePending && !_grayControllerMode && !_gray3HistoryValid &&
                        !_redriveAfterGray;
   const bool holdBlack = fast && !_readerRefresh && !_darkBackground && knownBw &&
-                         memcmp(_grayBase, fb, static_cast<size_t>(_widthBytes) * _height) != 0;
+                         isSmallChange(_grayBase, fb, static_cast<size_t>(_widthBytes) * _height);
   // The Gray3 history, while valid, is what the panel shows.
   const bool afterGray3 = _gray3HistoryValid && _gray3Code;
   // Any B/W refresh replaces what a Gray3 transition would start from.
