@@ -294,11 +294,15 @@ void Uc8279cA4Driver::displayBw(EpdBus& bus, const uint8_t* fb, const RefreshMod
   // black: held dots stay lighter than new ones and show the old screen through
   // dithered gray. An identical repaint re-drives too, which restores faded black.
   // A pending gray base has not reached the panel yet.
+  // Black held through a long game turns uneven, so every HELD_BLACK_REFRESHES + 1
+  // small changes one re-drives it.
   const bool fast = mode == RefreshMode::Fast && !_firstRefreshPending;
   const bool knownBw = _grayBase && _grayBase != fb && !_basePending && !_grayControllerMode && !_gray3HistoryValid &&
                        !_redriveAfterGray;
   const bool holdBlack = fast && !_readerRefresh && !_darkBackground && knownBw &&
+                         _heldRefreshes < HELD_BLACK_REFRESHES &&
                          isSmallChange(_grayBase, fb, static_cast<size_t>(_widthBytes) * _height);
+  _heldRefreshes = holdBlack ? _heldRefreshes + 1 : 0;
   // The Gray3 history, while valid, is what the panel shows.
   const bool afterGray3 = _gray3HistoryValid && _gray3Code;
   // Any B/W refresh replaces what a Gray3 transition would start from.

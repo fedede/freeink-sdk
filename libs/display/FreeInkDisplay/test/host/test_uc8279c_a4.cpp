@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
     const auto before = bus.refreshes;
     driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
     assert(bus.refreshes == before + 1 && bus.interval == 0xd7 && bus.lutBytes == 49);
-    assert(bus.lut24 == bus.lut21 && bus.lut24[1] == 0x24 && "unchanged UI black must hold");
+    assert(bus.lut24[1] == (move % 10 == 9 ? 0x64 : 0x24) && "small changes hold black, and every tenth re-drives it");
     assert(bus.lut23[1] == 0x64 && "new black must still receive the full pulse");
     assert(bus.oldPlane == bus.newPlane);
   }
